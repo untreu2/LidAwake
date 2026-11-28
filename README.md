@@ -1,3 +1,5 @@
+i needed this
+
 # LidAwake
 
 A tiny menu bar app that keeps your Mac awake, even with the lid closed and no external display.
