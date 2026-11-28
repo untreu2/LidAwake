@@ -5,7 +5,7 @@ i needed this
 A tiny menu bar app that keeps your Mac awake, even with the lid closed and no external display.
 
 - **Left-click** the icon: toggle on/off (sun = awake, moon = normal sleep)
-- **Right-click**: menu (status, battery guard, Launch at Login, remove permission, quit)
+- **Right-click**: menu (status, minimum battery level, Launch at Login, remove permission, quit)
 
 ## How it works
 
@@ -18,7 +18,7 @@ It toggles `pmset -a disablesleep 1/0`. That needs root, so the first time you t
 
 Safety:
 - Quitting the app restores normal sleep. On next launch it re-applies your last choice.
-- "Turn Off on Battery Below 10%" (on by default) switches it off automatically on low battery.
+- "Minimum Battery" (10% to 50%, default 10%, never lower than 10%): while unplugged, LidAwake turns itself off when the battery drops below this level, and refuses to turn on if the battery is already below it.
 - Registers itself as a login item on first launch (toggle in the menu).
 
 ## Requirements

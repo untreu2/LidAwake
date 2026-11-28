@@ -113,20 +113,32 @@ enum Battery {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum Keys {
         static let wantsAwake = "wantsAwake"
-        static let batteryGuard = "batteryGuardEnabled"
+        static let batteryThreshold = "batteryThreshold"
         static let didSetupLoginItem = "didSetupLoginItem"
     }
 
-    private let batteryThreshold = 10
+    /// Selectable minimum battery levels. 10% is the lowest allowed.
+    private let thresholdOptions = [10, 15, 20, 25, 30, 40, 50]
+    private let minimumThreshold = 10
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var timer: Timer?
     private var isAwake = false
 
-    private var batteryGuardEnabled: Bool {
-        get { defaults.object(forKey: Keys.batteryGuard) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Keys.batteryGuard) }
+    /// Below this battery level (while unplugged) LidAwake turns itself off.
+    private var batteryThreshold: Int {
+        get {
+            let stored = defaults.integer(forKey: Keys.batteryThreshold)
+            return stored == 0 ? minimumThreshold : max(stored, minimumThreshold)
+        }
+        set { defaults.set(max(newValue, minimumThreshold), forKey: Keys.batteryThreshold) }
+    }
+
+    /// True when running on battery below the configured minimum level.
+    private var isBatteryTooLow: Bool {
+        guard let battery = Battery.status() else { return false }
+        return battery.onBattery && battery.percent < batteryThreshold
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -142,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         isAwake = SleepControl.isSleepDisabled()
         // Restore the last state the user chose.
-        if defaults.bool(forKey: Keys.wantsAwake), !isAwake {
+        if defaults.bool(forKey: Keys.wantsAwake), !isAwake, !isBatteryTooLow {
             setAwake(true)
         }
         updateIcon()
@@ -172,6 +184,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleAwake() {
+        if !isAwake, isBatteryTooLow {
+            showAlert(
+                "Battery too low",
+                "Your battery is below the \(batteryThreshold)% minimum. Plug in your Mac or lower the minimum battery level from the menu."
+            )
+            return
+        }
         setAwake(!isAwake)
     }
 
@@ -185,8 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func periodicCheck() {
         isAwake = SleepControl.isSleepDisabled()
-        if isAwake, batteryGuardEnabled, let battery = Battery.status(),
-           battery.onBattery, battery.percent < batteryThreshold {
+        if isAwake, isBatteryTooLow {
             setAwake(false)
             return
         }
@@ -221,10 +239,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggle.state = isAwake ? .on : .off
         menu.addItem(toggle)
 
-        let guardItem = NSMenuItem(title: "Turn Off on Battery Below \(batteryThreshold)%", action: #selector(toggleBatteryGuard), keyEquivalent: "")
-        guardItem.target = self
-        guardItem.state = batteryGuardEnabled ? .on : .off
-        menu.addItem(guardItem)
+        let thresholdMenu = NSMenu()
+        for value in thresholdOptions {
+            let item = NSMenuItem(title: "\(value)%", action: #selector(selectThreshold(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = value
+            item.state = value == batteryThreshold ? .on : .off
+            thresholdMenu.addItem(item)
+        }
+        let thresholdItem = NSMenuItem(title: "Minimum Battery: \(batteryThreshold)%", action: nil, keyEquivalent: "")
+        thresholdItem.submenu = thresholdMenu
+        menu.addItem(thresholdItem)
 
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         login.target = self
@@ -247,8 +272,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    @objc private func toggleBatteryGuard() {
-        batteryGuardEnabled.toggle()
+    @objc private func selectThreshold(_ sender: NSMenuItem) {
+        batteryThreshold = sender.tag
+        periodicCheck()
     }
 
     @objc private func toggleLaunchAtLogin() {
@@ -287,6 +313,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Click the menu bar icon to toggle. Right-click for options.
 
             When on, your Mac will not sleep, even with the lid closed and no external display (uses "pmset disablesleep"). Normal sleep is restored when you turn it off or quit the app.
+
+            While unplugged, it turns itself off when the battery drops below the minimum level you choose in the menu (10% or higher).
 
             Tip: do not put the Mac in a bag while it is on, it can get hot.
             """
